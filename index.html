@@ -1868,7 +1868,7 @@
           <div class="eyebrow" style="margin-bottom:10px;">Upload file to Google Drive</div>
           <div class="drive-upload-grid">
             <div class="field" style="margin-bottom:0;">
-              <label for="driveFile">File (max 15 MB)</label>
+              <label for="driveFile">File</label>
               <input class="input" id="driveFile" type="file" required style="padding:7px 10px;" />
             </div>
             <div class="field" style="margin-bottom:0;">
@@ -2341,11 +2341,6 @@
         const fileInput = document.getElementById('driveFile');
         const file = fileInput.files && fileInput.files[0];
         if (!file) return;
-        if (file.size > 15 * 1024 * 1024) {
-          driveUploadStatus.className = 'drive-status err';
-          driveUploadStatus.textContent = 'File must be 15 MB or smaller.';
-          return;
-        }
         const visibility = document.querySelector('input[name="driveVis"]:checked').value;
         const note = document.getElementById('driveNote').value.trim();
 
