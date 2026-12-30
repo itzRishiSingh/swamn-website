@@ -2400,7 +2400,6 @@
         driveUploadStatus.textContent = `Preparing ${file.name}… 0%`;
         setUploadProgress(4, 'busy');
 
-        let creepTimer = null;
         const tStart = performance.now();
         try {
           let uploadBlob = file;
@@ -2408,10 +2407,10 @@
           let uploadType = file.type || 'application/octet-stream';
           const optimize = document.getElementById('driveOptimize').checked;
 
-          // Shrink large phone photos (> 700 KB) to crisp <= 2000px JPEG for ~10x faster Apps Script uploads
+          // Shrink large phone photos (> 700 KB) to crisp <= 2000px JPEG for instant uploads
           if (optimize && /^image\/(jpeg|jpg|png|webp)$/i.test(uploadType) && file.size > 700 * 1024) {
             driveUploadStatus.textContent = `Optimizing ${file.name} (${fmtBytes(file.size)})…`;
-            setUploadProgress(15, 'busy');
+            setUploadProgress(6, 'busy');
             const imgUrl = URL.createObjectURL(file);
             try {
               const img = await new Promise((res, rej) => {
@@ -2441,44 +2440,61 @@
             }
           }
 
-          const base64 = await new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onprogress = ev => {
-              if (!ev.lengthComputable) return;
-              const readPct = 18 + Math.round((ev.loaded / ev.total) * 27);
-              setUploadProgress(readPct, 'busy');
-              driveUploadStatus.textContent = `Reading ${uploadName} (${fmtBytes(uploadBlob.size)})…`;
-            };
-            reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
-            reader.onerror = () => reject(new Error('Could not read file.'));
-            reader.readAsDataURL(uploadBlob);
-          });
-
-          let fakePct = 48;
-          setUploadProgress(fakePct, 'busy');
-          driveUploadStatus.textContent = `Uploading ${fmtBytes(uploadBlob.size)} to Google Drive…`;
-          creepTimer = setInterval(() => {
-            if (fakePct < 92) {
-              fakePct += Math.max(0.8, (92 - fakePct) * 0.08);
-              setUploadProgress(fakePct, 'busy');
-            }
-            const secs = ((performance.now() - tStart) / 1000).toFixed(0);
-            driveUploadStatus.textContent = `Uploading ${fmtBytes(uploadBlob.size)}… (${secs}s)`;
-          }, 300);
-
-          const data = await driveCall({
-            action: 'upload',
+          // Step 1: Request one-time Google Drive resumable upload URL (tiny JSON call)
+          driveUploadStatus.textContent = `Preparing direct Drive upload…`;
+          setUploadProgress(3, 'busy');
+          const init = await driveCall({
+            action: 'initUpload',
             token: driveSession.token,
             name: uploadName,
             mimeType: uploadType,
-            dataBase64: base64,
+            size: uploadBlob.size,
+            origin: window.location.origin
+          });
+          if (!init.ok || !init.uploadUrl) {
+            throw new Error(init.error || 'Could not start direct Drive upload. Redeploy Code.gs as New version.');
+          }
+
+          // Step 2: PUT raw binary straight to Google Drive at full speed with real byte progress
+          const putStart = performance.now();
+          const uploadedMeta = await new Promise((resolve, reject) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open('PUT', init.uploadUrl, true);
+            xhr.setRequestHeader('Content-Type', uploadType);
+            xhr.upload.onprogress = ev => {
+              if (!ev.lengthComputable) return;
+              const pct = Math.round((ev.loaded / ev.total) * 100);
+              const elapsedSec = Math.max(0.1, (performance.now() - putStart) / 1000);
+              const speedMbps = ((ev.loaded * 8) / elapsedSec / 1e6).toFixed(1);
+              setUploadProgress(Math.min(98, pct), 'busy');
+              driveUploadStatus.textContent = `Uploading ${pct}% · ${fmtBytes(ev.loaded)} / ${fmtBytes(ev.total)} · ${speedMbps} Mbps`;
+            };
+            xhr.onload = () => {
+              if (xhr.status >= 200 && xhr.status < 300) {
+                try { resolve(JSON.parse(xhr.responseText)); } catch { reject(new Error('Invalid Drive response.')); }
+              } else {
+                reject(new Error(`Drive upload failed (${xhr.status}).`));
+              }
+            };
+            xhr.onerror = () => reject(new Error('Direct Drive upload blocked or connection lost.'));
+            xhr.send(uploadBlob);
+          });
+
+          // Step 3: Save metadata & visibility ('private' / 'team') into the Sheet index
+          driveUploadStatus.textContent = 'Finalizing…';
+          const fin = await driveCall({
+            action: 'finalizeUpload',
+            token: driveSession.token,
+            id: uploadedMeta.id,
+            mimeType: uploadType,
+            size: uploadBlob.size,
             visibility,
             note
           });
-          clearInterval(creepTimer);
-          if (!data.ok) throw new Error(data.error || 'Upload failed.');
+          if (!fin.ok) throw new Error(fin.error || 'Could not save file index.');
+
           setUploadProgress(100, 'ok');
-          driveFiles.unshift(data.file);
+          driveFiles.unshift(fin.file);
           fileInput.value = '';
           document.getElementById('driveNote').value = '';
           const elapsed = ((performance.now() - tStart) / 1000).toFixed(1);
@@ -2488,11 +2504,10 @@
           renderDriveFiles();
           hideUploadProgress(3200);
         } catch (err) {
-          clearInterval(creepTimer);
           setUploadProgress(100, 'err');
           driveUploadStatus.className = 'drive-status err';
           driveUploadStatus.textContent = err.message;
-          hideUploadProgress(4000);
+          hideUploadProgress(5000);
         } finally {
           driveUploadBtn.disabled = false;
         }
