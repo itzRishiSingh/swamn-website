@@ -1193,6 +1193,59 @@
       .mission-wp-lbl { font-size: 8px; letter-spacing: 0.02em; }
     }
 
+    /* TEAM DRIVE WORKSPACE MODAL */
+    .drive-modal { max-width: 780px; max-height: 88vh; display: flex; flex-direction: column; }
+    .drive-scroll { overflow-y: auto; padding-right: 4px; }
+    .drive-topbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; padding-bottom: 14px; margin-bottom: 16px; border-bottom: 1px solid var(--border);
+    }
+    .drive-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 3px 10px; border-radius: 999px;
+      font-family: var(--font-mono); font-size: 10px; font-weight: 600;
+      letter-spacing: 0.08em; text-transform: uppercase;
+      background: var(--accent-soft); color: var(--accent);
+    }
+    .drive-badge.private {
+      background: rgba(18, 19, 23, 0.08); color: var(--ink-2);
+    }
+    html[data-theme="dark"] .drive-badge.private {
+      background: rgba(242, 246, 250, 0.12); color: var(--ink-2);
+    }
+    .drive-upload-box {
+      padding: 18px; border-radius: 16px; background: var(--surface-soft);
+      border: 1px solid var(--border); margin-bottom: 18px;
+    }
+    .drive-upload-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;
+    }
+    .drive-filter-bar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; margin-bottom: 12px;
+    }
+    .drive-filter-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+    .drive-list { display: flex; flex-direction: column; gap: 10px; }
+    .drive-item {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding: 14px 16px; border-radius: 14px;
+      background: var(--surface-soft); border: 1px solid var(--border);
+    }
+    .drive-item-meta { min-width: 0; flex: 1 1 240px; }
+    .drive-item-name {
+      display: block; font-size: 14.5px; font-weight: 600; color: var(--ink);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .drive-item-name:hover { color: var(--accent); }
+    .drive-item-sub { font-size: 12px; color: var(--ink-muted); margin-top: 2px; }
+    .drive-item-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .drive-status { font-size: 12.5px; color: var(--ink-2); margin-top: 8px; min-height: 18px; }
+    .drive-status.err { color: #C62828; }
+    .drive-status.ok { color: #16794B; }
+    @media (max-width: 640px) {
+      .drive-upload-grid { grid-template-columns: 1fr; }
+    }
+
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after {
         animation-duration: 0.01ms !important;
@@ -1780,21 +1833,69 @@
     </div>
   </div>
 
-  <!-- TEAM LOGIN MODAL -->
+  <!-- TEAM LOGIN & GOOGLE DRIVE WORKSPACE MODAL -->
   <div class="modal-backdrop" id="teamModal" role="dialog" aria-modal="true" aria-labelledby="teamTitle">
-    <div class="modal" style="max-width:400px;">
+    <div class="modal drive-modal" id="teamModalCard" style="max-width:420px;">
       <div class="modal-head">
         <h3 id="teamTitle">Team login</h3>
         <button class="pill-btn sm" type="button" data-close="teamModal">Close</button>
       </div>
+
+      <!-- View 1: Sign In -->
       <form id="teamForm">
-        <div class="field"><label for="tUser">Username</label><input class="input" id="tUser" type="text" required placeholder="operator_id" /></div>
-        <div class="field"><label for="tPass">Password</label><input class="input" id="tPass" type="password" required placeholder="••••••••" /></div>
-        <div id="teamMsg" style="font-size:12.5px; color:var(--ink-muted); margin-bottom:12px;">Demo preview — sign in on the live portal at www.swamn.com/team.</div>
-        <div style="display:flex; justify-content:flex-end;">
-          <button class="pill-btn primary" type="submit">Sign in</button>
+        <div class="field"><label for="tUser">Login ID</label><input class="input" id="tUser" type="text" required autocomplete="username" placeholder="your_login_id" /></div>
+        <div class="field"><label for="tPass">Password</label><input class="input" id="tPass" type="password" required autocomplete="current-password" placeholder="••••••••" /></div>
+        <div id="teamMsg" class="drive-status">Sign in to access the SWAMN Google Drive workspace.</div>
+        <div style="display:flex; justify-content:flex-end; margin-top:10px;">
+          <button class="pill-btn primary" type="submit" id="teamSignInBtn">Sign in</button>
         </div>
       </form>
+
+      <!-- View 2: Connected Team Drive Workspace -->
+      <div id="driveWorkspace" class="drive-scroll" hidden>
+        <div class="drive-topbar">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <strong id="driveUserLabel" style="font-size:15px;"></strong>
+            <span class="drive-badge" id="driveRoleBadge">MEMBER</span>
+          </div>
+          <div style="display:flex; gap:6px;">
+            <button class="pill-btn sm" type="button" id="driveRefreshBtn">Refresh</button>
+            <button class="pill-btn sm" type="button" id="driveLogoutBtn">Sign out</button>
+          </div>
+        </div>
+
+        <form id="driveUploadForm" class="drive-upload-box">
+          <div class="eyebrow" style="margin-bottom:10px;">Upload file to Google Drive</div>
+          <div class="drive-upload-grid">
+            <div class="field" style="margin-bottom:0;">
+              <label for="driveFile">File (max 15 MB)</label>
+              <input class="input" id="driveFile" type="file" required style="padding:7px 10px;" />
+            </div>
+            <div class="field" style="margin-bottom:0;">
+              <label for="driveNote">Short note (optional)</label>
+              <input class="input" id="driveNote" type="text" maxlength="200" placeholder="e.g., Hull CAD v3, test log" />
+            </div>
+          </div>
+          <div class="radio-pair" style="margin-bottom:10px;">
+            <label class="radio-pill"><input type="radio" name="driveVis" value="private" checked /> Private (Me / Admin only)</label>
+            <label class="radio-pill"><input type="radio" name="driveVis" value="team" /> Share with Everyone</label>
+          </div>
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+            <span id="driveUploadStatus" class="drive-status" style="margin-top:0;"></span>
+            <button class="pill-btn sm primary" type="submit" id="driveUploadBtn">Upload to Drive →</button>
+          </div>
+        </form>
+
+        <div class="drive-filter-bar">
+          <div class="eyebrow" id="driveCountLabel">Shared files</div>
+          <div class="drive-filter-pills" id="driveFilters">
+            <button class="seg-btn active" data-filter="all" type="button" style="height:30px; padding:0 12px; font-size:12px;">All</button>
+            <button class="seg-btn" data-filter="team" type="button" style="height:30px; padding:0 12px; font-size:12px;">Everyone</button>
+            <button class="seg-btn" data-filter="private" type="button" style="height:30px; padding:0 12px; font-size:12px;">Private</button>
+          </div>
+        </div>
+        <div id="driveFileList" class="drive-list"></div>
+      </div>
     </div>
   </div>
 
@@ -2048,9 +2149,278 @@
         closeM(joinModal);
       });
 
-      document.getElementById('teamForm').addEventListener('submit', e => {
+      // -----------------------------------------------------------------------
+      // 9b. SWAMN Team Login + Google Drive Workspace (Apps Script Backend)
+      // Paste your deployed Google Apps Script Web App URL below:
+      // (See google_drive_backend/SETUP.md for the 5-minute setup)
+      // -----------------------------------------------------------------------
+      const DRIVE_API_URL = '';
+
+      const teamModalCard = document.getElementById('teamModalCard');
+      const teamForm = document.getElementById('teamForm');
+      const teamTitle = document.getElementById('teamTitle');
+      const teamMsg = document.getElementById('teamMsg');
+      const driveWorkspace = document.getElementById('driveWorkspace');
+      const driveUserLabel = document.getElementById('driveUserLabel');
+      const driveRoleBadge = document.getElementById('driveRoleBadge');
+      const driveFileList = document.getElementById('driveFileList');
+      const driveCountLabel = document.getElementById('driveCountLabel');
+      const driveUploadForm = document.getElementById('driveUploadForm');
+      const driveUploadStatus = document.getElementById('driveUploadStatus');
+      const driveUploadBtn = document.getElementById('driveUploadBtn');
+      const driveFilterBtns = Array.from(document.querySelectorAll('#driveFilters .seg-btn'));
+
+      let driveSession = null;
+      let driveFiles = [];
+      let driveFilter = 'all';
+
+      try {
+        const saved = sessionStorage.getItem('swamn_drive_session');
+        if (saved) driveSession = JSON.parse(saved);
+      } catch (_) {}
+
+      function escHtml(str) {
+        return String(str || '').replace(/[&<>"']/g, ch => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[ch]));
+      }
+
+      function fmtBytes(bytes) {
+        if (!bytes) return '—';
+        if (bytes < 1024) return `${bytes} B`;
+        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+        return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+      }
+
+      async function driveCall(payload) {
+        if (!DRIVE_API_URL) {
+          throw new Error('Backend not connected yet. Deploy google_drive_backend/Code.gs and paste its Web App URL into DRIVE_API_URL.');
+        }
+        const res = await fetch(DRIVE_API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+        return res.json();
+      }
+
+      function renderDriveView() {
+        const signedIn = Boolean(driveSession && driveSession.token && driveSession.user);
+        teamForm.hidden = signedIn;
+        driveWorkspace.hidden = !signedIn;
+        teamModalCard.style.maxWidth = signedIn ? '780px' : '420px';
+        teamTitle.textContent = signedIn ? 'Team Drive Workspace' : 'Team login';
+
+        if (signedIn) {
+          driveUserLabel.textContent = driveSession.user.displayName || driveSession.user.username;
+          driveRoleBadge.textContent = driveSession.user.role === 'admin' ? 'ADMIN' : 'MEMBER';
+          renderDriveFiles();
+        }
+      }
+
+      function renderDriveFiles() {
+        const filtered = driveFiles.filter(f => driveFilter === 'all' ? true : f.visibility === driveFilter);
+        driveCountLabel.textContent = `${filtered.length} ${filtered.length === 1 ? 'file' : 'files'}`;
+
+        if (!filtered.length) {
+          driveFileList.innerHTML = '<div style="padding:20px; text-align:center; font-size:13.5px; color:var(--ink-muted);">No files in this view yet.</div>';
+          return;
+        }
+
+        const isAdmin = driveSession && driveSession.user.role === 'admin';
+        const me = driveSession ? driveSession.user.username : '';
+
+        driveFileList.innerHTML = filtered.map(f => {
+          const canEdit = isAdmin || f.owner === me;
+          const isTeam = f.visibility === 'team';
+          const visLabel = isTeam ? 'Everyone' : 'Private';
+          const nextVis = isTeam ? 'private' : 'team';
+          const toggleText = isTeam ? 'Make private' : 'Share w/ all';
+          const when = f.createdAt ? new Date(f.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '';
+          return `
+            <div class="drive-item">
+              <div class="drive-item-meta">
+                <a class="drive-item-name" href="${escHtml(f.driveUrl)}" target="_blank" rel="noopener noreferrer">${escHtml(f.name)} ↗</a>
+                <div class="drive-item-sub">
+                  ${escHtml(f.ownerName || f.owner)} · ${fmtBytes(f.size)}${when ? ' · ' + escHtml(when) : ''}${f.note ? ' · ' + escHtml(f.note) : ''}
+                </div>
+              </div>
+              <div class="drive-item-actions">
+                <span class="drive-badge ${isTeam ? '' : 'private'}">${visLabel}</span>
+                ${canEdit ? `<button class="pill-btn sm" type="button" data-vis-id="${escHtml(f.id)}" data-vis-next="${nextVis}">${toggleText}</button>` : ''}
+                ${canEdit ? `<button class="pill-btn sm" type="button" data-del-id="${escHtml(f.id)}" aria-label="Delete file">Delete</button>` : ''}
+              </div>
+            </div>`;
+        }).join('');
+      }
+
+      async function loadDriveFiles() {
+        if (!driveSession) return;
+        driveUploadStatus.className = 'drive-status';
+        driveUploadStatus.textContent = 'Syncing with Google Drive…';
+        try {
+          const data = await driveCall({ action: 'list', token: driveSession.token });
+          if (!data.ok) {
+            if (/expired/i.test(data.error || '')) {
+              driveSession = null;
+              sessionStorage.removeItem('swamn_drive_session');
+              renderDriveView();
+              teamMsg.className = 'drive-status err';
+              teamMsg.textContent = data.error;
+              return;
+            }
+            throw new Error(data.error || 'Could not load files.');
+          }
+          driveFiles = Array.isArray(data.files) ? data.files : [];
+          driveUploadStatus.textContent = '';
+          renderDriveFiles();
+        } catch (err) {
+          driveUploadStatus.className = 'drive-status err';
+          driveUploadStatus.textContent = err.message;
+        }
+      }
+
+      document.getElementById('openTeamBtn').addEventListener('click', () => {
+        renderDriveView();
+        if (driveSession) loadDriveFiles();
+      });
+
+      teamForm.addEventListener('submit', async e => {
         e.preventDefault();
-        document.getElementById('teamMsg').textContent = 'Demo preview — sign in on the live portal at www.swamn.com/team.';
+        teamMsg.className = 'drive-status';
+        teamMsg.textContent = 'Verifying credentials…';
+        const btn = document.getElementById('teamSignInBtn');
+        btn.disabled = true;
+        try {
+          const data = await driveCall({
+            action: 'login',
+            username: document.getElementById('tUser').value.trim(),
+            password: document.getElementById('tPass').value
+          });
+          if (!data.ok) throw new Error(data.error || 'Login failed.');
+          driveSession = { token: data.token, user: data.user };
+          sessionStorage.setItem('swamn_drive_session', JSON.stringify(driveSession));
+          document.getElementById('tPass').value = '';
+          teamMsg.textContent = '';
+          renderDriveView();
+          await loadDriveFiles();
+        } catch (err) {
+          teamMsg.className = 'drive-status err';
+          teamMsg.textContent = err.message;
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      document.getElementById('driveRefreshBtn').addEventListener('click', loadDriveFiles);
+
+      document.getElementById('driveLogoutBtn').addEventListener('click', async () => {
+        const tok = driveSession && driveSession.token;
+        driveSession = null;
+        driveFiles = [];
+        sessionStorage.removeItem('swamn_drive_session');
+        renderDriveView();
+        teamMsg.className = 'drive-status';
+        teamMsg.textContent = 'Signed out.';
+        if (tok && DRIVE_API_URL) {
+          try { await driveCall({ action: 'logout', token: tok }); } catch (_) {}
+        }
+      });
+
+      driveFilterBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+          driveFilter = btn.dataset.filter;
+          driveFilterBtns.forEach(b => b.classList.toggle('active', b === btn));
+          renderDriveFiles();
+        });
+      });
+
+      driveUploadForm.addEventListener('submit', async e => {
+        e.preventDefault();
+        if (!driveSession) return;
+        const fileInput = document.getElementById('driveFile');
+        const file = fileInput.files && fileInput.files[0];
+        if (!file) return;
+        if (file.size > 15 * 1024 * 1024) {
+          driveUploadStatus.className = 'drive-status err';
+          driveUploadStatus.textContent = 'File must be 15 MB or smaller.';
+          return;
+        }
+        const visibility = document.querySelector('input[name="driveVis"]:checked').value;
+        const note = document.getElementById('driveNote').value.trim();
+
+        driveUploadBtn.disabled = true;
+        driveUploadStatus.className = 'drive-status';
+        driveUploadStatus.textContent = `Uploading ${file.name}…`;
+
+        try {
+          const base64 = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+            reader.onerror = () => reject(new Error('Could not read file.'));
+            reader.readAsDataURL(file);
+          });
+          const data = await driveCall({
+            action: 'upload',
+            token: driveSession.token,
+            name: file.name,
+            mimeType: file.type || 'application/octet-stream',
+            dataBase64: base64,
+            visibility,
+            note
+          });
+          if (!data.ok) throw new Error(data.error || 'Upload failed.');
+          driveFiles.unshift(data.file);
+          fileInput.value = '';
+          document.getElementById('driveNote').value = '';
+          driveUploadStatus.className = 'drive-status ok';
+          driveUploadStatus.textContent = visibility === 'team'
+            ? 'Uploaded & shared with Everyone.'
+            : 'Uploaded privately (Me / Admin only).';
+          renderDriveFiles();
+        } catch (err) {
+          driveUploadStatus.className = 'drive-status err';
+          driveUploadStatus.textContent = err.message;
+        } finally {
+          driveUploadBtn.disabled = false;
+        }
+      });
+
+      driveFileList.addEventListener('click', async e => {
+        const visBtn = e.target.closest('[data-vis-id]');
+        const delBtn = e.target.closest('[data-del-id]');
+        if (!driveSession) return;
+
+        if (visBtn) {
+          const id = visBtn.dataset.visId;
+          const nextVis = visBtn.dataset.visNext;
+          visBtn.disabled = true;
+          try {
+            const data = await driveCall({ action: 'toggleVisibility', token: driveSession.token, id, visibility: nextVis });
+            if (!data.ok) throw new Error(data.error || 'Update failed.');
+            const item = driveFiles.find(f => f.id === id);
+            if (item) item.visibility = nextVis;
+            renderDriveFiles();
+          } catch (err) {
+            driveUploadStatus.className = 'drive-status err';
+            driveUploadStatus.textContent = err.message;
+            visBtn.disabled = false;
+          }
+        } else if (delBtn) {
+          const id = delBtn.dataset.delId;
+          if (!confirm('Move this file to Google Drive trash?')) return;
+          delBtn.disabled = true;
+          try {
+            const data = await driveCall({ action: 'delete', token: driveSession.token, id });
+            if (!data.ok) throw new Error(data.error || 'Delete failed.');
+            driveFiles = driveFiles.filter(f => f.id !== id);
+            renderDriveFiles();
+          } catch (err) {
+            driveUploadStatus.className = 'drive-status err';
+            driveUploadStatus.textContent = err.message;
+            delBtn.disabled = false;
+          }
+        }
       });
       // 10. Gallery Lightbox (Click, Prev/Next, Keyboard Arrows)
       const lbModal = document.getElementById('lightboxModal');
