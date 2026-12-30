@@ -1242,6 +1242,30 @@
     .drive-status { font-size: 12.5px; color: var(--ink-2); margin-top: 8px; min-height: 18px; }
     .drive-status.err { color: #C62828; }
     .drive-status.ok { color: #16794B; }
+    .drive-prog-wrap {
+      width: 100%; height: 6px; border-radius: 999px;
+      background: rgba(18, 19, 23, 0.08); overflow: hidden;
+      margin-top: 10px; opacity: 0; transform: translateY(-2px);
+      transition: opacity 0.2s ease, transform 0.2s var(--ease);
+    }
+    html[data-theme="dark"] .drive-prog-wrap { background: rgba(242, 246, 250, 0.12); }
+    .drive-prog-wrap.visible { opacity: 1; transform: translateY(0); }
+    .drive-prog-bar {
+      height: 100%; width: 0%; border-radius: 999px;
+      background: linear-gradient(90deg, var(--accent), var(--accent-cyan));
+      transition: width 0.24s var(--ease), background-color 0.2s ease;
+    }
+    .drive-prog-bar.busy {
+      background-image: linear-gradient(90deg, var(--accent) 0%, var(--accent-cyan) 50%, var(--accent) 100%);
+      background-size: 200% 100%;
+      animation: driveShimmer 1.3s linear infinite;
+    }
+    .drive-prog-bar.ok { background: #1E9E6A; }
+    .drive-prog-bar.err { background: #C62828; }
+    @keyframes driveShimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
     @media (max-width: 640px) {
       .drive-upload-grid { grid-template-columns: 1fr; }
     }
@@ -1884,6 +1908,9 @@
             <span id="driveUploadStatus" class="drive-status" style="margin-top:0;"></span>
             <button class="pill-btn sm primary" type="submit" id="driveUploadBtn">Upload to Drive →</button>
           </div>
+          <div class="drive-prog-wrap" id="driveProgWrap" aria-hidden="true">
+            <div class="drive-prog-bar" id="driveProgBar"></div>
+          </div>
         </form>
 
         <div class="drive-filter-bar">
@@ -2168,6 +2195,25 @@
       const driveUploadForm = document.getElementById('driveUploadForm');
       const driveUploadStatus = document.getElementById('driveUploadStatus');
       const driveUploadBtn = document.getElementById('driveUploadBtn');
+      const driveProgWrap = document.getElementById('driveProgWrap');
+      const driveProgBar = document.getElementById('driveProgBar');
+      let driveProgTimer = null;
+
+      function setUploadProgress(pct, state) {
+        driveProgWrap.classList.add('visible');
+        driveProgBar.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+        driveProgBar.classList.toggle('busy', state === 'busy');
+        driveProgBar.classList.toggle('ok', state === 'ok');
+        driveProgBar.classList.toggle('err', state === 'err');
+      }
+      function hideUploadProgress(delayMs) {
+        clearTimeout(driveProgTimer);
+        driveProgTimer = setTimeout(() => {
+          driveProgWrap.classList.remove('visible');
+          driveProgBar.style.width = '0%';
+          driveProgBar.className = 'drive-prog-bar';
+        }, delayMs || 0);
+      }
       const driveFilterBtns = Array.from(document.querySelectorAll('#driveFilters .seg-btn'));
 
       let driveSession = null;
@@ -2345,16 +2391,36 @@
         const note = document.getElementById('driveNote').value.trim();
 
         driveUploadBtn.disabled = true;
+        clearTimeout(driveProgTimer);
         driveUploadStatus.className = 'drive-status';
-        driveUploadStatus.textContent = `Uploading ${file.name}…`;
+        driveUploadStatus.textContent = `Preparing ${file.name}… 0%`;
+        setUploadProgress(4, 'busy');
 
+        let creepTimer = null;
         try {
           const base64 = await new Promise((resolve, reject) => {
             const reader = new FileReader();
+            reader.onprogress = ev => {
+              if (!ev.lengthComputable) return;
+              const readPct = Math.round((ev.loaded / ev.total) * 45);
+              setUploadProgress(Math.max(4, readPct), 'busy');
+              driveUploadStatus.textContent = `Reading ${file.name}… ${Math.round((ev.loaded / ev.total) * 100)}%`;
+            };
             reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
             reader.onerror = () => reject(new Error('Could not read file.'));
             reader.readAsDataURL(file);
           });
+
+          let fakePct = 48;
+          setUploadProgress(fakePct, 'busy');
+          driveUploadStatus.textContent = `Uploading ${file.name} to Google Drive…`;
+          creepTimer = setInterval(() => {
+            if (fakePct < 92) {
+              fakePct += Math.max(0.8, (92 - fakePct) * 0.08);
+              setUploadProgress(fakePct, 'busy');
+            }
+          }, 260);
+
           const data = await driveCall({
             action: 'upload',
             token: driveSession.token,
@@ -2364,7 +2430,9 @@
             visibility,
             note
           });
+          clearInterval(creepTimer);
           if (!data.ok) throw new Error(data.error || 'Upload failed.');
+          setUploadProgress(100, 'ok');
           driveFiles.unshift(data.file);
           fileInput.value = '';
           document.getElementById('driveNote').value = '';
@@ -2373,9 +2441,13 @@
             ? 'Uploaded & shared with Everyone.'
             : 'Uploaded privately (Me / Admin only).';
           renderDriveFiles();
+          hideUploadProgress(2600);
         } catch (err) {
+          clearInterval(creepTimer);
+          setUploadProgress(100, 'err');
           driveUploadStatus.className = 'drive-status err';
           driveUploadStatus.textContent = err.message;
+          hideUploadProgress(4000);
         } finally {
           driveUploadBtn.disabled = false;
         }
