@@ -1904,6 +1904,10 @@
             <label class="radio-pill"><input type="radio" name="driveVis" value="private" checked /> Private (Me / Admin only)</label>
             <label class="radio-pill"><input type="radio" name="driveVis" value="team" /> Share with Everyone</label>
           </div>
+          <label style="display:inline-flex; align-items:center; gap:7px; font-size:12px; color:var(--ink-2); margin-bottom:10px; cursor:pointer;">
+            <input type="checkbox" id="driveOptimize" checked />
+            Fast upload: optimize large photos automatically (docs/PDFs/CAD untouched)
+          </label>
           <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
             <span id="driveUploadStatus" class="drive-status" style="margin-top:0;"></span>
             <button class="pill-btn sm primary" type="submit" id="driveUploadBtn">Upload to Drive →</button>
@@ -2397,35 +2401,76 @@
         setUploadProgress(4, 'busy');
 
         let creepTimer = null;
+        const tStart = performance.now();
         try {
+          let uploadBlob = file;
+          let uploadName = file.name;
+          let uploadType = file.type || 'application/octet-stream';
+          const optimize = document.getElementById('driveOptimize').checked;
+
+          // Shrink large phone photos (> 700 KB) to crisp <= 2000px JPEG for ~10x faster Apps Script uploads
+          if (optimize && /^image\/(jpeg|jpg|png|webp)$/i.test(uploadType) && file.size > 700 * 1024) {
+            driveUploadStatus.textContent = `Optimizing ${file.name} (${fmtBytes(file.size)})…`;
+            setUploadProgress(15, 'busy');
+            const imgUrl = URL.createObjectURL(file);
+            try {
+              const img = await new Promise((res, rej) => {
+                const i = new Image();
+                i.onload = () => res(i);
+                i.onerror = () => rej(new Error('Image decode failed'));
+                i.src = imgUrl;
+              });
+              const maxDim = 2000;
+              let w = img.naturalWidth, h = img.naturalHeight;
+              if (w > maxDim || h > maxDim) {
+                const scale = maxDim / Math.max(w, h);
+                w = Math.round(w * scale);
+                h = Math.round(h * scale);
+              }
+              const c = document.createElement('canvas');
+              c.width = w; c.height = h;
+              c.getContext('2d').drawImage(img, 0, 0, w, h);
+              const compressed = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.84));
+              if (compressed && compressed.size < file.size) {
+                uploadBlob = compressed;
+                uploadType = 'image/jpeg';
+                if (!/\.jpe?g$/i.test(uploadName)) uploadName = uploadName.replace(/\.[^.]+$/, '') + '.jpg';
+              }
+            } finally {
+              URL.revokeObjectURL(imgUrl);
+            }
+          }
+
           const base64 = await new Promise((resolve, reject) => {
             const reader = new FileReader();
             reader.onprogress = ev => {
               if (!ev.lengthComputable) return;
-              const readPct = Math.round((ev.loaded / ev.total) * 45);
-              setUploadProgress(Math.max(4, readPct), 'busy');
-              driveUploadStatus.textContent = `Reading ${file.name}… ${Math.round((ev.loaded / ev.total) * 100)}%`;
+              const readPct = 18 + Math.round((ev.loaded / ev.total) * 27);
+              setUploadProgress(readPct, 'busy');
+              driveUploadStatus.textContent = `Reading ${uploadName} (${fmtBytes(uploadBlob.size)})…`;
             };
             reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
             reader.onerror = () => reject(new Error('Could not read file.'));
-            reader.readAsDataURL(file);
+            reader.readAsDataURL(uploadBlob);
           });
 
           let fakePct = 48;
           setUploadProgress(fakePct, 'busy');
-          driveUploadStatus.textContent = `Uploading ${file.name} to Google Drive…`;
+          driveUploadStatus.textContent = `Uploading ${fmtBytes(uploadBlob.size)} to Google Drive…`;
           creepTimer = setInterval(() => {
             if (fakePct < 92) {
               fakePct += Math.max(0.8, (92 - fakePct) * 0.08);
               setUploadProgress(fakePct, 'busy');
             }
-          }, 260);
+            const secs = ((performance.now() - tStart) / 1000).toFixed(0);
+            driveUploadStatus.textContent = `Uploading ${fmtBytes(uploadBlob.size)}… (${secs}s)`;
+          }, 300);
 
           const data = await driveCall({
             action: 'upload',
             token: driveSession.token,
-            name: file.name,
-            mimeType: file.type || 'application/octet-stream',
+            name: uploadName,
+            mimeType: uploadType,
             dataBase64: base64,
             visibility,
             note
@@ -2436,12 +2481,12 @@
           driveFiles.unshift(data.file);
           fileInput.value = '';
           document.getElementById('driveNote').value = '';
+          const elapsed = ((performance.now() - tStart) / 1000).toFixed(1);
+          const savedMsg = uploadBlob.size < file.size ? ` (${fmtBytes(file.size)} → ${fmtBytes(uploadBlob.size)})` : '';
           driveUploadStatus.className = 'drive-status ok';
-          driveUploadStatus.textContent = visibility === 'team'
-            ? 'Uploaded & shared with Everyone.'
-            : 'Uploaded privately (Me / Admin only).';
+          driveUploadStatus.textContent = `${visibility === 'team' ? 'Shared with Everyone' : 'Uploaded privately'} in ${elapsed}s${savedMsg}.`;
           renderDriveFiles();
-          hideUploadProgress(2600);
+          hideUploadProgress(3200);
         } catch (err) {
           clearInterval(creepTimer);
           setUploadProgress(100, 'err');
